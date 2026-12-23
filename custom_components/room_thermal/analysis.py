@@ -321,11 +321,13 @@ def analyze(
     for r in results.values():
         if r.confidence == "low":
             r.notes.append("low confidence: sensor too noisy/coarse or too little data")
-    ok = [r for r in results.values() if r.a_out is not None and r.confidence in ("medium", "high")]
-    if len(ok) >= 2:
-        med_a = float(np.median([r.a_out for r in ok]))
-        med_sol = float(np.median([r.solar_rise_c_per_day for r in ok]))
-        for r in ok:
+    fitted = [r for r in results.values() if r.a_out is not None]
+    ok = [r for r in fitted if r.confidence in ("medium", "high")]
+    ref_rooms = ok if len(ok) >= 2 else fitted      # median comes from trustworthy rooms when possible
+    if len(ref_rooms) >= 2:
+        med_a = float(np.median([r.a_out for r in ref_rooms]))
+        med_sol = float(np.median([r.solar_rise_c_per_day for r in ref_rooms]))
+        for r in fitted:                            # low-confidence rooms still get a value + range, flagged
             if med_a > 1e-6:
                 r.loss_index = 100 * r.a_out / med_a
                 if r.a_lo is not None:
