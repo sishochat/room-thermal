@@ -1,0 +1,90 @@
+{
+ "config": {
+  "step": {
+   "user": {
+    "title": "Room Thermal Compare",
+    "description": "Choose the outdoor temperature sensor.",
+    "data": {
+     "outdoor_sensor": "Outdoor temperature sensor",
+     "weather_entity": "Weather entity (cloud cover, optional)"
+    }
+   },
+   "room": {
+    "title": "Add a room",
+    "description": "Rooms with no power sensor are treated as unheated and become the reference. At least 2 rooms.",
+    "data": {
+     "name": "Room name",
+     "temp_sensor": "Room temperature sensor",
+     "power_sensor": "Heater/AC power sensor (optional)",
+     "power_threshold": "Power above which heating counts (W)",
+     "add_another": "Add another room",
+     "climate_entity": "Climate entity (to tell cooling from heating, optional)"
+    }
+   }
+  }
+ },
+ "options": {
+  "step": {
+   "init": {
+    "menu_options": {
+     "add_room": "Add a room",
+     "remove_room": "Remove a room"
+    }
+   },
+   "add_room": {
+    "title": "Add a room",
+    "data": {
+     "name": "Room name",
+     "temp_sensor": "Room temperature sensor",
+     "power_sensor": "Heater/AC power sensor (optional)",
+     "power_threshold": "Power above which heating counts (W)",
+     "add_another": "Add another room",
+     "climate_entity": "Climate entity (to tell cooling from heating, optional)"
+    }
+   },
+   "remove_room": {
+    "title": "Remove a room",
+    "data": {
+     "room": "Room"
+    }
+   }
+  }
+ },
+ "entity": {
+  "sensor": {
+   "loss_index": {
+    "name": "Heat loss vs other rooms"
+   },
+   "cooling_tau": {
+    "name": "Cooling time constant"
+   },
+   "outdoor_coupling": {
+    "name": "Loss rate to outdoors"
+   },
+   "neighbour_coupling": {
+    "name": "Exchange with other rooms"
+   },
+   "solar_rise": {
+    "name": "Natural sun warming"
+   },
+   "solar_index": {
+    "name": "Sun warming vs other rooms"
+   },
+   "heating_response": {
+    "name": "Heating response"
+   },
+   "power_per_degree": {
+    "name": "Electric power per degree"
+   },
+   "confidence": {
+    "name": "Confidence"
+   },
+   "worst_room": {
+    "name": "Fastest heat loss room"
+   },
+   "best_room": {
+    "name": "Slowest heat loss room"
+   }
+  }
+ }
+}

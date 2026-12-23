@@ -1,0 +1,89 @@
+{
+ "config": {
+  "step": {
+   "user": {
+    "title": "השוואת חום בין חדרים",
+    "description": "בחר חיישן טמפרטורה חיצוני.",
+    "data": {
+     "outdoor_sensor": "חיישן טמפרטורה חיצוני",
+     "weather_entity": "ישות מזג אוויר (עננות, לא חובה)"
+    }
+   },
+   "room": {
+    "title": "הוספת חדר",
+    "description": "חדר בלי חיישן הספק נחשב לא מחומם ומשמש להשוואה. נדרשים לפחות 2 חדרים.",
+    "data": {
+     "name": "שם החדר",
+     "temp_sensor": "חיישן טמפרטורה בחדר",
+     "power_sensor": "חיישן הספק מזגן/תנור (לא חובה)",
+     "power_threshold": "הספק מעליו נחשב חימום (W)",
+     "add_another": "הוסף חדר נוסף",
+     "climate_entity": "ישות מזגן (להבחנת קירור, לא חובה)"
+    }
+   }
+  }
+ },
+ "options": {
+  "step": {
+   "init": {
+    "menu_options": {
+     "add_room": "Add a room",
+     "remove_room": "Remove a room"
+    }
+   },
+   "add_room": {
+    "title": "Add a room",
+    "data": {
+     "name": "Room name",
+     "temp_sensor": "Room temperature sensor",
+     "power_sensor": "Heater/AC power sensor (optional)",
+     "power_threshold": "Power above which heating counts (W)",
+     "add_another": "Add another room"
+    }
+   },
+   "remove_room": {
+    "title": "Remove a room",
+    "data": {
+     "room": "Room"
+    }
+   }
+  }
+ },
+ "entity": {
+  "sensor": {
+   "loss_index": {
+    "name": "איבוד חום ביחס לחדרים אחרים"
+   },
+   "cooling_tau": {
+    "name": "קבוע זמן התקררות"
+   },
+   "outdoor_coupling": {
+    "name": "קצב איבוד לחוץ"
+   },
+   "neighbour_coupling": {
+    "name": "חילוף חום עם חדרים אחרים"
+   },
+   "solar_rise": {
+    "name": "התחממות טבעית מהשמש"
+   },
+   "solar_index": {
+    "name": "התחממות מהשמש ביחס לחדרים אחרים"
+   },
+   "heating_response": {
+    "name": "תגובה לחימום"
+   },
+   "power_per_degree": {
+    "name": "הספק חשמלי לכל מעלה"
+   },
+   "confidence": {
+    "name": "רמת ביטחון"
+   },
+   "worst_room": {
+    "name": "החדר שמאבד חום הכי מהר"
+   },
+   "best_room": {
+    "name": "החדר שמאבד חום הכי לאט"
+   }
+  }
+ }
+}

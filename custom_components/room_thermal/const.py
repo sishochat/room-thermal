@@ -1,0 +1,12 @@
+"""Constants for Room Thermal Compare."""
+DOMAIN = "room_thermal"
+CONF_OUTDOOR = "outdoor_sensor"
+CONF_ROOMS = "rooms"
+CONF_ROOM_NAME = "name"
+CONF_TEMP = "temp_sensor"
+CONF_POWER = "power_sensor"
+CONF_THRESHOLD = "power_threshold"
+DEFAULT_THRESHOLD = 50
+HISTORY_DAYS = 14
+CONF_WEATHER = "weather_entity"
+CONF_CLIMATE = "climate_entity"
