@@ -34,8 +34,8 @@ rooms = [RoomSeries(k, T[k], power if k == "guest" else None) for k in true]
 res = analyze(times.astype(float), out, rooms, sun)
 for k, r in res.items():
     a, b, s, p = true[k]
-    print(f"{k:7s} loss true={a+b:.3f} est={r.loss_total:.3f} | sun true={s} est={r.s_sun:.2f} | "
-          f"p true={p} est={r.p_heat} | idx={r.loss_index:.0f} conf={r.confidence} r2={r.r2:.2f}")
+    print(f"{k:7s} a true={a} est={r.a_out:.4f} [{r.a_lo and round(r.a_lo,4)}..{r.a_hi and round(r.a_hi,4)}] | sun true={s} est={r.s_sun:.2f} | "
+          f"p true={p} est={r.p_heat} | idx={r.loss_index} conf={r.confidence} model={r.model} night={r.night_hours} r2={r.r2 and round(r.r2,2)}")
 # (sim reference includes the room itself, so true b_eff = 0.75*b; clouds attenuate fitted sun)
 assert max(res, key=lambda k: res[k].loss_total) == "living"
 assert max(res, key=lambda k: res[k].s_sun) == "living"
@@ -73,3 +73,23 @@ ms = np.ones(N); ms[:24 * 6] = np.nan
 res4 = analyze(times.astype(float), out, [RoomSeries(r.name, r.temp, r.power_w, mode_sign=ms if r.name == "guest" else None) for r in rooms], sun)
 assert res4["guest"].heating_hours < res["guest"].heating_hours
 print("OK3")
+
+# --- hidden wall storage: room air exchanges with a wall node (tau ~ 20 h) that is not measured.
+# Night-only fit with a dark lead must still rank the leaky room above the tight one.
+def sim_room(a, c, d, heat=None):
+    Tr = np.full(N, 15.0); W = np.full(N, 15.0)
+    for t_ in range(N - 1):
+        Pk = (heat[t_] / 1000) if heat is not None else 0
+        Tr[t_ + 1] = Tr[t_] + a * (out[t_] - Tr[t_]) + c * (W[t_] - Tr[t_]) + 1.0 * sun_eff[t_] * 0.3 + 1.2 * Pk
+        W[t_ + 1] = W[t_] + d * (Tr[t_] - W[t_])
+    return Tr + rng.normal(0, 0.05, N)
+h = np.zeros(N); h[24 * 4: 24 * 6] = 1000
+w_rooms = [RoomSeries("leaky", sim_room(0.03, 0.04, 0.05), None),
+           RoomSeries("tight", sim_room(0.008, 0.04, 0.05), None),
+           RoomSeries("mid", sim_room(0.015, 0.04, 0.05), None),
+           RoomSeries("heated", sim_room(0.015, 0.04, 0.05, h), h)]
+res5 = analyze(times.astype(float), out, w_rooms, sun)
+for k_, r_ in res5.items():
+    print(f"wall-sim {k_:7s} a_est={r_.a_out:.4f} model={r_.model} conf={r_.confidence} idx={r_.loss_index and round(r_.loss_index)}")
+assert res5["leaky"].a_out > res5["mid"].a_out > res5["tight"].a_out
+print("OK4")

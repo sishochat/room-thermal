@@ -6,7 +6,9 @@ P = electric heating power in kW):
 
     dT/dt = a*(To - T) + b*(Tref - T) + s*sun + p*P   (P < 0 while the unit cools)
 
-a   : coupling to outdoors           [1/h]
+a   : coupling to outdoors           [1/h]   (ranking and insulation metric)
+c   : coupling to slow wall/furniture storage, an exponentially lagged copy of the room's own
+      temperature (time constant 6-48 h, only kept if it improves a time-split cross-validation)
 b   : coupling to the other rooms    [1/h]
 s   : natural (solar) warming        [degC/h at full sun]
 p   : heating response               [degC/h per electric kW]  (includes COP and capacity,
@@ -28,7 +30,12 @@ import numpy as np
 MIN_PASSIVE_HOURS = 24
 MIN_HEATING_HOURS = 3
 STEP_HOURS = 3
-HEAT_TAIL = 2
+HEAT_TAIL = 1
+WALL_TAUS = (6, 12, 24, 48)   # candidate time constants (h) of the slow wall/furniture storage
+NIGHT_SUN = 0.02              # step counts as night when mean sun factor is below this
+MIN_NIGHT_HOURS = 36
+DARK_LEAD = 4                 # hours of darkness before a step counts as 'deep night' (stored solar heat has left)
+N_BOOT = 60
 
 
 def solar_sin_elevation(ts: float, lat: float, lon: float) -> float:
@@ -78,7 +85,15 @@ class RoomResult:
     p_heat: float | None = None
     loss_total: float | None = None          # a+b [1/h]
     tau_hours: float | None = None
-    loss_index: float | None = None          # 100 = median room
+    loss_index: float | None = None          # outdoor loss a vs median room, 100 = typical
+    loss_index_lo: float | None = None
+    loss_index_hi: float | None = None
+    a_lo: float | None = None
+    a_hi: float | None = None
+    c_wall: float | None = None              # coupling to slow wall/furniture storage [1/h]
+    wall_tau_h: float | None = None
+    model: str = "simple"                   # simple / wall
+    night_hours: int = 0
     w_el_per_degc: float | None = None       # electric W to hold +1 degC (COP-free)
     solar_rise_c_per_day: float | None = None
     solar_index: float | None = None         # 100 = median room
@@ -87,6 +102,33 @@ class RoomResult:
     r2: float | None = None
     confidence: str = "none"                 # none / low / medium / high
     notes: list[str] = field(default_factory=list)
+
+
+def _dark_before(sun: np.ndarray, m_: int, K: int, lead: int) -> np.ndarray:
+    """True where the sun factor was 0 for the step's hours and the `lead` hours before."""
+    lit = sun > 0.005
+    out = np.ones(m_, dtype=bool)
+    for j in range(-lead, K + 1):
+        idx = np.arange(m_) + j
+        ok = (idx >= 0) & (idx < len(sun))
+        out &= ~(ok & lit[np.clip(idx, 0, len(sun) - 1)])
+    return out
+
+
+def _fill(a: np.ndarray) -> np.ndarray:
+    m = np.isfinite(a)
+    if m.sum() < 2:
+        return np.nan_to_num(a, nan=0.0)
+    return np.interp(np.arange(len(a)), np.where(m)[0], a[m])
+
+
+def _ema(a: np.ndarray, tau: float) -> np.ndarray:
+    out = np.empty_like(a)
+    out[0] = a[0]
+    al = 1.0 / tau
+    for t in range(1, len(a)):
+        out[t] = out[t - 1] + (a[t] - out[t - 1]) * al
+    return out
 
 
 def _nnls(X: np.ndarray, y: np.ndarray, ridge: float = 1e-4) -> np.ndarray:
@@ -165,38 +207,97 @@ def analyze(
         if res.passive_hours < MIN_PASSIVE_HOURS:
             res.notes.append("not enough hours without heating")
             continue
-        m = passive & use_ref
-        cols = [Om - Tm[i], ref - Tm[i], sunm]
-        if m.sum() >= MIN_PASSIVE_HOURS:
-            X = np.column_stack([c[m] for c in cols])
-            has_ref = True
-        else:
-            m = passive
-            X = np.column_stack([cols[0][m], cols[2][m]])
-            has_ref = False
+        f_out = Om - Tm[i]
+        f_ref = np.where(use_ref, ref - Tm[i], 0.0)
+        has_ref = int((passive & use_ref).sum()) >= MIN_PASSIVE_HOURS
+        if not has_ref:
             res.notes.append("no reference rooms available; outdoor coupling only")
-        y = dT[i][m]
-        coef = _nnls(X, y)
-        pred = X @ coef
+        Tfill = _fill(T[i])
+        Wm = {tau: avg(_ema(Tfill, tau)) - Tm[i] for tau in WALL_TAUS}
+
+        def design(tau, with_sun):
+            c = [f_out] + ([f_ref] if has_ref else [])
+            if tau:
+                c.append(Wm[tau])
+            if with_sun:
+                c.append(sunm)
+            return np.column_stack(c)
+
+        valid = passive & (use_ref if has_ref else True)
+        night = valid & (sunm < NIGHT_SUN) & _dark_before(sun, m_, K, DARK_LEAD)
+        res.night_hours = int(night.sum())
+        used_night = res.night_hours >= MIN_NIGHT_HOURS
+        fit_mask = night if used_night else valid
+        if not used_night:
+            res.notes.append("few night hours: fitted on all hours (sun term joint)")
+        with_sun = not used_night
+        y_all = dT[i]
+
+        # choose simple vs wall-storage model by time-split cross-validation
+        idx = np.where(fit_mask)[0]
+        tau_best = None
+        if len(idx) >= 60:
+            cut = idx[int(len(idx) * 0.7)]
+            tr = fit_mask & (np.arange(m_) <= cut)
+            te = fit_mask & (np.arange(m_) > cut)
+
+            def rmse(tau):
+                X = design(tau, with_sun)
+                c = _nnls(X[tr], y_all[tr])
+                return float(np.sqrt(np.mean((y_all[te] - X[te] @ c) ** 2)))
+
+            base_err = rmse(None)
+            errs = {tau: rmse(tau) for tau in WALL_TAUS}
+            t_min = min(errs, key=errs.get)
+            if errs[t_min] < 0.97 * base_err:
+                tau_best = t_min
+        res.model = "wall" if tau_best else "simple"
+        X = design(tau_best, with_sun)
+        y = y_all[fit_mask]
+        coef = _nnls(X[fit_mask], y)
+        pred = X[fit_mask] @ coef
         ss_tot = float(np.sum((y - y.mean()) ** 2))
         res.r2 = float(1 - np.sum((y - pred) ** 2) / ss_tot) if ss_tot > 1e-9 else None
-        if has_ref:
-            res.a_out, res.b_nbr, res.s_sun = (float(c) for c in coef)
-        else:
-            res.a_out, res.s_sun = float(coef[0]), float(coef[1])
-            res.b_nbr = 0.0
+        k = 0
+        res.a_out = float(coef[k]); k += 1
+        res.b_nbr = float(coef[k]) if has_ref else 0.0
+        k += 1 if has_ref else 0
+        if tau_best:
+            res.c_wall = float(coef[k]); res.wall_tau_h = float(tau_best); k += 1
+        wall = Wm[tau_best] if tau_best else 0.0
+        if with_sun:
+            res.s_sun = float(coef[k])
+        else:  # sun gain from daytime residual after the night-fitted losses
+            day = passive & (sunm > 0.05) & (use_ref if has_ref else True)
+            base = res.a_out * f_out + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall
+            if day.sum() >= 12:
+                sm = sunm[day]
+                res.s_sun = float(max(0.0, np.sum((y_all[day] - base[day]) * sm) / np.sum(sm * sm)))
+            else:
+                res.s_sun = 0.0
         res.loss_total = res.a_out + res.b_nbr
         res.tau_hours = 1 / res.loss_total if res.loss_total > 1e-4 else None
-        # daily solar rise (mean over days seen)
         days = max((times[-1] - times[0]) / 86400, 1)
         res.solar_rise_c_per_day = float(res.s_sun * np.nansum(sunm[base_ok]) / days)
+
+        # uncertainty: bootstrap over whole days
+        day_id = (times[:m_] // 86400).astype(int)
+        ud = np.unique(day_id[fit_mask])
+        rng = np.random.default_rng(7)
+        a_samples = []
+        if len(ud) >= 4:
+            rows = {d: np.where(fit_mask & (day_id == d))[0] for d in ud}
+            for _ in range(N_BOOT):
+                pick = np.concatenate([rows[d] for d in rng.choice(ud, len(ud))])
+                a_samples.append(_nnls(X[pick], y_all[pick])[0])
+            res.a_lo, res.a_hi = (float(v) for v in np.percentile(a_samples, [10, 90]))
+        ci_rel = ((res.a_hi - res.a_lo) / max(res.a_out, 0.004)) if res.a_lo is not None else 9.0
 
         # heating response
         hm = base_ok & heat_step[i] & (np.abs(Pm[i]) > 0)
         if res.heating_hours >= MIN_HEATING_HOURS and hm.sum() >= MIN_HEATING_HOURS:
-            rr = (ref if has_ref else Tm[i]) - Tm[i]
-            rr = np.where(np.isfinite(rr), rr, 0.0)
-            passive_pred = res.a_out * (Om - Tm[i]) + (res.b_nbr * rr if has_ref else 0) + res.s_sun * sunm
+            passive_pred = (res.a_out * f_out + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall
+                            + res.s_sun * sunm)
             resid = (dT[i] - passive_pred)[hm]
             pk = Pm[i][hm]
             p = float(np.sum(resid * pk) / np.sum(pk * pk))
@@ -206,24 +307,29 @@ def analyze(
             else:
                 res.notes.append("heating response not measurable")
 
-        # confidence
-        if res.passive_hours >= 96 and (res.r2 or 0) >= 0.5 and has_ref:
+        # confidence (a wide outdoor-loss range means outdoor vs neighbour loss cannot be separated)
+        n_fit = int(fit_mask.sum())
+        if used_night and n_fit >= 96 and (res.r2 or 0) >= 0.5 and ci_rel < 0.6 and has_ref:
             res.confidence = "high"
-        elif res.passive_hours >= 48 and (res.r2 or 0) >= 0.3:
+        elif n_fit >= 48 and (res.r2 or 0) >= 0.3 and ci_rel < 1.2:
             res.confidence = "medium"
         else:
             res.confidence = "low"
+            if ci_rel >= 1.2:
+                res.notes.append("outdoor loss poorly determined (wide range)")
 
     for r in results.values():
         if r.confidence == "low":
             r.notes.append("low confidence: sensor too noisy/coarse or too little data")
-    ok = [r for r in results.values() if r.loss_total is not None and r.confidence in ("medium", "high")]
+    ok = [r for r in results.values() if r.a_out is not None and r.confidence in ("medium", "high")]
     if len(ok) >= 2:
-        med_loss = float(np.median([r.loss_total for r in ok]))
+        med_a = float(np.median([r.a_out for r in ok]))
         med_sol = float(np.median([r.solar_rise_c_per_day for r in ok]))
         for r in ok:
-            if med_loss > 1e-6:
-                r.loss_index = 100 * r.loss_total / med_loss
+            if med_a > 1e-6:
+                r.loss_index = 100 * r.a_out / med_a
+                if r.a_lo is not None:
+                    r.loss_index_lo, r.loss_index_hi = 100 * r.a_lo / med_a, 100 * r.a_hi / med_a
             if med_sol > 1e-6:
                 r.solar_index = 100 * r.solar_rise_c_per_day / med_sol
     return results

@@ -98,7 +98,11 @@ class RoomSensor(_Base, SensorEntity):
         r = self._res
         if r is None:
             return {}
-        return {"passive_hours": r.passive_hours, "heating_hours": r.heating_hours,
+        return {"passive_hours": r.passive_hours, "night_hours": r.night_hours,
+                "heating_hours": r.heating_hours, "model": r.model,
+                "wall_time_constant_h": r.wall_tau_h, "wall_coupling_pct_per_h": _r(None if r.c_wall is None else r.c_wall * 100, 2),
+                "outdoor_loss_range_pct_per_h": None if r.a_lo is None else [_r(r.a_lo * 100, 2), _r(r.a_hi * 100, 2)],
+                "loss_index_range": None if r.loss_index_lo is None else [_r(r.loss_index_lo, 0), _r(r.loss_index_hi, 0)],
                 "r2": _r(r.r2, 2), "notes": r.notes}
 
 
