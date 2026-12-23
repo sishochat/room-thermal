@@ -6,11 +6,15 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import selector
 
-from .const import (CONF_AZIMUTH, CONF_CLIMATE, CONF_WEATHER, CONF_OUTDOOR, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
+from .const import (CONF_AZIMUTH, CONF_OFFSET, CONF_CLIMATE, CONF_WEATHER, CONF_OUTDOOR, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
                     CONF_THRESHOLD, DEFAULT_THRESHOLD, DOMAIN)
 
 TEMP_SEL = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature"))
 POWER_SEL = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class=["power", "energy"]))
+
+
+def _offset_sel():
+    return selector.NumberSelector(selector.NumberSelectorConfig(min=-10, max=10, step=0.1, unit_of_measurement="°C", mode="box"))
 
 
 def _room_schema():
@@ -20,6 +24,7 @@ def _room_schema():
         vol.Optional(CONF_POWER): POWER_SEL,
         vol.Optional(CONF_CLIMATE): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
         vol.Optional(CONF_AZIMUTH): selector.NumberSelector(selector.NumberSelectorConfig(min=0, max=360, step=1, unit_of_measurement="°", mode="box")),
+        vol.Optional(CONF_OFFSET): _offset_sel(),
         vol.Optional(CONF_THRESHOLD, default=DEFAULT_THRESHOLD): vol.Coerce(float),
         vol.Optional("add_another", default=False): bool,
     })
@@ -61,7 +66,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         self._entry = entry
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["add_room", "remove_room", "set_azimuth"])
+        return self.async_show_menu(step_id="init", menu_options=["add_room", "remove_room", "set_azimuth", "set_offset"])
 
     async def async_step_add_room(self, user_input=None):
         if user_input is not None:
@@ -95,3 +100,15 @@ class OptionsFlow(config_entries.OptionsFlow):
             vol.Required("room"): vol.In(names),
             vol.Required(CONF_AZIMUTH): selector.NumberSelector(selector.NumberSelectorConfig(
                 min=0, max=360, step=1, unit_of_measurement="°", mode="box"))}))
+
+    async def async_step_set_offset(self, user_input=None):
+        names = [r[CONF_ROOM_NAME] for r in self._entry.data[CONF_ROOMS]]
+        if user_input is not None:
+            data = dict(self._entry.data)
+            data[CONF_ROOMS] = [
+                {**r, CONF_OFFSET: user_input[CONF_OFFSET]} if r[CONF_ROOM_NAME] == user_input["room"] else r
+                for r in data[CONF_ROOMS]]
+            self.hass.config_entries.async_update_entry(self._entry, data=data)
+            return self.async_create_entry(title="", data={})
+        return self.async_show_form(step_id="set_offset", data_schema=vol.Schema({
+            vol.Required("room"): vol.In(names), vol.Required(CONF_OFFSET): _offset_sel()}))

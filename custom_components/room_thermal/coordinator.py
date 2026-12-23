@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .analysis import RoomSeries, analyze, effective_sun, facade_sun, solar_position
-from .const import (CONF_AZIMUTH, CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
+from .const import (CONF_AZIMUTH, CONF_OFFSET, CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
                     CONF_THRESHOLD, DEFAULT_THRESHOLD, DOMAIN, HISTORY_DAYS)
 
 _LOGGER = logging.getLogger(__name__)
@@ -202,7 +202,7 @@ class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             w_az = r.get(CONF_AZIMUTH)
             series.append(RoomSeries(
                 name=r[CONF_ROOM_NAME],
-                temp=data[r[CONF_TEMP]],
+                temp=data[r[CONF_TEMP]] + float(r.get(CONF_OFFSET, 0.0)),
                 power_w=data.get(r[CONF_POWER]) if r.get(CONF_POWER) else None,
                 heating_threshold_w=float(r.get(CONF_THRESHOLD, DEFAULT_THRESHOLD)),
                 mode_sign=_mode_sign(extra.get(r[CONF_CLIMATE], []), grid) if r.get(CONF_CLIMATE) else None,

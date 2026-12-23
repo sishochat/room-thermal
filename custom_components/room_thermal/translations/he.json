@@ -19,7 +19,8 @@
      "power_threshold": "הספק מעליו נחשב חימום (W)",
      "add_another": "הוסף חדר נוסף",
      "climate_entity": "ישות מזגן (להבחנת קירור, לא חובה)",
-     "window_azimuth": "כיוון החלונות במעלות מצפון (דרום-מערב = 225, לא חובה)"
+     "window_azimuth": "כיוון החלונות במעלות מצפון (דרום-מערב = 225, לא חובה)",
+     "temp_offset": "תיקון לחיישן (מעלות שמתווספות לקריאה, לא חובה)"
     }
    }
   }
@@ -28,24 +29,43 @@
   "step": {
    "init": {
     "menu_options": {
-     "add_room": "Add a room",
-     "remove_room": "Remove a room"
+     "add_room": "הוספת חדר",
+     "remove_room": "הסרת חדר",
+     "set_azimuth": "כיוון החלונות של חדר",
+     "set_offset": "תיקון סטייה לחיישן של חדר"
     }
    },
    "add_room": {
-    "title": "Add a room",
+    "title": "הוספת חדר",
     "data": {
-     "name": "Room name",
-     "temp_sensor": "Room temperature sensor",
-     "power_sensor": "Heater/AC power sensor (optional)",
-     "power_threshold": "Power above which heating counts (W)",
-     "add_another": "Add another room"
+     "name": "שם החדר",
+     "temp_sensor": "חיישן טמפרטורה בחדר",
+     "power_sensor": "חיישן הספק מזגן/תנור (לא חובה)",
+     "power_threshold": "הספק מעליו נחשב חימום (W)",
+     "add_another": "הוסף חדר נוסף",
+     "climate_entity": "ישות מזגן (להבחנת קירור, לא חובה)",
+     "window_azimuth": "כיוון החלונות במעלות מצפון (דרום-מערב = 225, לא חובה)",
+     "temp_offset": "תיקון לחיישן (מעלות שמתווספות לקריאה, לא חובה)"
     }
    },
    "remove_room": {
-    "title": "Remove a room",
+    "title": "הסרת חדר",
     "data": {
-     "room": "Room"
+     "room": "חדר"
+    }
+   },
+   "set_azimuth": {
+    "title": "כיוון חלונות",
+    "data": {
+     "room": "חדר",
+     "window_azimuth": "כיוון החלונות במעלות מצפון (דרום-מערב = 225, לא חובה)"
+    }
+   },
+   "set_offset": {
+    "title": "תיקון חיישן",
+    "data": {
+     "room": "חדר",
+     "temp_offset": "תיקון לחיישן (מעלות שמתווספות לקריאה, לא חובה)"
     }
    }
   }

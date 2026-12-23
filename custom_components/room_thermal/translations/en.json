@@ -19,7 +19,8 @@
      "power_threshold": "Power above which heating counts (W)",
      "add_another": "Add another room",
      "climate_entity": "Climate entity (to tell cooling from heating, optional)",
-     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
+     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)",
+     "temp_offset": "Sensor correction (°C added to the reading, optional)"
     }
    }
   }
@@ -30,7 +31,8 @@
     "menu_options": {
      "add_room": "Add a room",
      "remove_room": "Remove a room",
-     "set_azimuth": "Set a room's window direction"
+     "set_azimuth": "Set a room's window direction",
+     "set_offset": "Correct a room's temperature sensor"
     }
    },
    "add_room": {
@@ -42,7 +44,8 @@
      "power_threshold": "Power above which heating counts (W)",
      "add_another": "Add another room",
      "climate_entity": "Climate entity (to tell cooling from heating, optional)",
-     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
+     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)",
+     "temp_offset": "Sensor correction (°C added to the reading, optional)"
     }
    },
    "remove_room": {
@@ -56,6 +59,13 @@
     "data": {
      "room": "Room",
      "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
+    }
+   },
+   "set_offset": {
+    "title": "Sensor correction",
+    "data": {
+     "room": "Room",
+     "temp_offset": "Sensor correction (°C added to the reading, optional)"
     }
    }
   }

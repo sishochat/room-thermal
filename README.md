@@ -30,6 +30,10 @@ HACS → ⋮ → Custom repositories → add this repository URL, category *Inte
 2. הגדרות → מכשירים ושירותים → הוסף אינטגרציה → Room Thermal Compare.
 3. בחר חיישן טמפרטורה חיצוני, ואז הוסף חדרים (לפחות 2): שם, חיישן טמפרטורה, ואופציונלית חיישן הספק (W) **או מונה אנרגיה (kWh)** של המזגן. חדר בלי חיישן הספק נחשב לא מחומם.
 
+## Sensor correction
+
+Internal AC sensors often read higher than a room sensor placed lower down. Each room has an optional correction in °C that is added to its readings (for example `-1.5`). Set it when adding the room, or later under Configure > "Correct a room's temperature sensor". A constant value is an approximation: the difference usually grows while the AC is heating. Add each physical room once, even if it has two sensors.
+
 ## מגבלות
 - חיישן ברזולוציה גסה או שמושפע מהמזגן עצמו נותן ביטחון נמוך. חיישן חוץ בשמש מעוות את גורם השמש.
 - ה-Recorder שומר בדרך כלל פחות מ-14 יום; שעות בלי נתוני עננות או מצב מזגן מוחרגות.
