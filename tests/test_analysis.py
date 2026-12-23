@@ -93,3 +93,14 @@ for k_, r_ in res5.items():
     print(f"wall-sim {k_:7s} a_est={r_.a_out:.4f} model={r_.model} conf={r_.confidence} idx={r_.loss_index and round(r_.loss_index)}")
 assert res5["leaky"].a_out > res5["mid"].a_out > res5["tight"].a_out
 print("OK4")
+
+# --- solar position / facade sanity (northern hemisphere, winter solstice, local solar noon ~ 10:00 UTC at lon 30E)
+from analysis import solar_position, facade_sun  # noqa: E402
+import datetime as _dt
+noon = _dt.datetime(2026, 12, 21, 10, 0, tzinfo=_dt.timezone.utc).timestamp()
+se, az_ = solar_position(noon, 37.0, 30.0)
+assert 0.3 < se < 0.5 and abs(az_ - 180) < 6, (se, az_)          # elevation ~ 29.5 deg, due south
+f_s = facade_sun(np.array([se]), np.array([az_]), 180.0)[0]
+f_n = facade_sun(np.array([se]), np.array([az_]), 0.0)[0]
+assert f_s > 0.8 and f_n == 0.0
+print("OK5")

@@ -18,7 +18,8 @@
      "power_sensor": "Heater/AC power sensor (optional)",
      "power_threshold": "Power above which heating counts (W)",
      "add_another": "Add another room",
-     "climate_entity": "Climate entity (to tell cooling from heating, optional)"
+     "climate_entity": "Climate entity (to tell cooling from heating, optional)",
+     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
     }
    }
   }
@@ -28,7 +29,8 @@
    "init": {
     "menu_options": {
      "add_room": "Add a room",
-     "remove_room": "Remove a room"
+     "remove_room": "Remove a room",
+     "set_azimuth": "Set a room's window direction"
     }
    },
    "add_room": {
@@ -39,13 +41,21 @@
      "power_sensor": "Heater/AC power sensor (optional)",
      "power_threshold": "Power above which heating counts (W)",
      "add_another": "Add another room",
-     "climate_entity": "Climate entity (to tell cooling from heating, optional)"
+     "climate_entity": "Climate entity (to tell cooling from heating, optional)",
+     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
     }
    },
    "remove_room": {
     "title": "Remove a room",
     "data": {
      "room": "Room"
+    }
+   },
+   "set_azimuth": {
+    "title": "Window direction",
+    "data": {
+     "room": "Room",
+     "window_azimuth": "Window direction in degrees from north (south-west = 225, optional)"
     }
    }
   }
@@ -84,6 +94,12 @@
    },
    "best_room": {
     "name": "Slowest heat loss room"
+   },
+   "response_lag": {
+    "name": "Response delay to outdoor temperature"
+   },
+   "delta_t": {
+    "name": "Mean indoor-outdoor difference"
    }
   }
  }

@@ -36,6 +36,8 @@ NIGHT_SUN = 0.02              # step counts as night when mean sun factor is bel
 MIN_NIGHT_HOURS = 36
 DARK_LEAD = 4                 # hours of darkness before a step counts as 'deep night' (stored solar heat has left)
 N_BOOT = 60
+LAGS = (0, 1, 2, 3, 4, 6, 8, 12)   # candidate delays (h) between outdoor temperature and the room's response
+WIND_GAIN = 0.92              # wind term must cut held-out error by 8% (it has few independent days)
 
 
 def solar_sin_elevation(ts: float, lat: float, lon: float) -> float:
@@ -67,12 +69,39 @@ def effective_sun(sun: np.ndarray, cloud_pct: np.ndarray | None) -> np.ndarray:
     return sun * (1 - 0.75 * c ** 3.4)
 
 
+def solar_position(ts: float, lat: float, lon: float) -> tuple[float, float]:
+    """(sin elevation, azimuth in degrees clockwise from north) at unix time ts (approximate)."""
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    n = dt.timetuple().tm_yday
+    hour = dt.hour + dt.minute / 60 + dt.second / 3600
+    g = 2 * math.pi / 365 * (n - 1 + (hour - 12) / 24)
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g)
+            - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
+            - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    ha = math.radians((hour * 60 + eqt + 4 * lon) / 4 - 180)
+    lat_r = math.radians(lat)
+    sin_el = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
+    az = math.atan2(math.sin(ha), math.cos(ha) * math.sin(lat_r) - math.tan(decl) * math.cos(lat_r))
+    return sin_el, (math.degrees(az) + 180) % 360
+
+
+def facade_sun(sin_el: np.ndarray, az_deg: np.ndarray, window_az_deg: float) -> np.ndarray:
+    """Direct-sun factor on a vertical window facing window_az_deg: cos(elevation)*cos(azimuth difference), >= 0."""
+    cos_el = np.sqrt(np.clip(1 - sin_el ** 2, 0, 1))
+    diff = np.radians(az_deg - window_az_deg)
+    return np.where(sin_el > 0, np.clip(cos_el * np.cos(diff), 0, None), 0.0)
+
+
 @dataclass
 class RoomSeries:
     name: str
     temp: np.ndarray                      # hourly mean degC, NaN = missing
     power_w: np.ndarray | None = None     # hourly mean W (None = room has no heating)
     heating_threshold_w: float = 50.0
+    wind: np.ndarray | None = None           # per-hour wind speed relative to the mean, weighted by exposure of this room's windows
+    sun_override: np.ndarray | None = None   # per-hour sun factor on this room's windows (replaces the horizontal factor)
     mode_sign: np.ndarray | None = None   # +1 heating, -1 cooling per hour (None = always heating)
 
 
@@ -90,8 +119,14 @@ class RoomResult:
     loss_index_hi: float | None = None
     a_lo: float | None = None
     a_hi: float | None = None
+    lag_hours: int | None = None             # delay of the room's response to outdoor temperature
+    delta_t_mean: float | None = None        # mean indoor - outdoor over the window [degC]
+    delta_t_24h: float | None = None         # mean indoor - outdoor over the last 24 h
+    wind_coef: float | None = None           # extra outdoor coupling per unit of relative wind [1/h]
+    a_calm: float | None = None              # outdoor coupling at zero wind [1/h]
     c_wall: float | None = None              # coupling to slow wall/furniture storage [1/h]
     wall_tau_h: float | None = None
+    sun_model: str = "horizontal"          # horizontal / facade (window-direction sun)
     model: str = "simple"                   # simple / wall
     night_hours: int = 0
     w_el_per_degc: float | None = None       # electric W to hold +1 degC (COP-free)
@@ -100,6 +135,7 @@ class RoomResult:
     passive_hours: int = 0
     heating_hours: int = 0
     r2: float | None = None
+    r2_day: float | None = None              # daytime fit of the sun term (after night-fitted losses)
     confidence: str = "none"                 # none / low / medium / high
     notes: list[str] = field(default_factory=list)
 
@@ -191,7 +227,11 @@ def analyze(
         heat_step |= heating[:, j:j + m_]
 
     results: dict[str, RoomResult] = {}
+    wind_all = {i: (avg(r.wind) if r.wind is not None else None) for i, r in enumerate(rooms)}
+    sun_room_all = {i: (avg(r.sun_override) if r.sun_override is not None else sunm) for i, r in enumerate(rooms)}
     for i, r in enumerate(rooms):
+        sun_i = sun_room_all[i]
+        wind_i = wind_all[i]
         res = RoomResult(name=r.name)
         results[r.name] = res
         others = [j for j in range(len(rooms)) if j != i]
@@ -199,7 +239,7 @@ def analyze(
         ref_vals = np.where(heat_step[others] | ~np.isfinite(Tm[others]), np.nan, Tm[others])
         with np.errstate(all="ignore"):
             ref = np.nanmean(ref_vals, axis=0) if others else np.full(m_, np.nan)
-        base_ok = np.isfinite(dT[i]) & np.isfinite(Tm[i]) & np.isfinite(Om) & np.isfinite(sunm) & ~bad_step[i]
+        base_ok = np.isfinite(dT[i]) & np.isfinite(Tm[i]) & np.isfinite(Om) & np.isfinite(sun_i) & np.isfinite(sunm) & (np.isfinite(wind_i) if wind_i is not None else True) & ~bad_step[i]
         use_ref = np.isfinite(ref)
         passive = base_ok & ~heat_step[i]
         res.passive_hours = int(passive.sum())
@@ -207,7 +247,17 @@ def analyze(
         if res.passive_hours < MIN_PASSIVE_HOURS:
             res.notes.append("not enough hours without heating")
             continue
-        f_out = Om - Tm[i]
+        def shifted(d):
+            return outdoor if d == 0 else np.concatenate([np.full(d, outdoor[0]), outdoor[:-d]])
+
+        f_out_by_lag = {d: avg(shifted(d)) - Tm[i] for d in LAGS}
+        f_out = f_out_by_lag[0]
+        okT = np.isfinite(T[i]) & np.isfinite(outdoor)
+        if okT.sum() >= 24:
+            res.delta_t_mean = float(np.mean(T[i][okT] - outdoor[okT]))
+            last = okT.copy(); last[:-24] = False
+            if last.sum() >= 12:
+                res.delta_t_24h = float(np.mean(T[i][last] - outdoor[last]))
         f_ref = np.where(use_ref, ref - Tm[i], 0.0)
         has_ref = int((passive & use_ref).sum()) >= MIN_PASSIVE_HOURS
         if not has_ref:
@@ -215,12 +265,15 @@ def analyze(
         Tfill = _fill(T[i])
         Wm = {tau: avg(_ema(Tfill, tau)) - Tm[i] for tau in WALL_TAUS}
 
-        def design(tau, with_sun):
-            c = [f_out] + ([f_ref] if has_ref else [])
+        def design(tau, with_sun, with_wind=False, lag=0):
+            fo = f_out_by_lag[lag]
+            c = [fo] + ([f_ref] if has_ref else [])
             if tau:
                 c.append(Wm[tau])
+            if with_wind and wind_i is not None:
+                c.append(wind_i * fo)
             if with_sun:
-                c.append(sunm)
+                c.append(sun_i)
             return np.column_stack(c)
 
         valid = passive & (use_ref if has_ref else True)
@@ -236,13 +289,15 @@ def analyze(
         # choose simple vs wall-storage model by time-split cross-validation
         idx = np.where(fit_mask)[0]
         tau_best = None
+        use_wind = False
+        lag_best = 0
         if len(idx) >= 60:
             cut = idx[int(len(idx) * 0.7)]
             tr = fit_mask & (np.arange(m_) <= cut)
             te = fit_mask & (np.arange(m_) > cut)
 
-            def rmse(tau):
-                X = design(tau, with_sun)
+            def rmse(tau, wnd=False, lag=0):
+                X = design(tau, with_sun, wnd, lag)
                 c = _nnls(X[tr], y_all[tr])
                 return float(np.sqrt(np.mean((y_all[te] - X[te] @ c) ** 2)))
 
@@ -251,8 +306,19 @@ def analyze(
             t_min = min(errs, key=errs.get)
             if errs[t_min] < 0.97 * base_err:
                 tau_best = t_min
-        res.model = "wall" if tau_best else "simple"
-        X = design(tau_best, with_sun)
+            cur = errs[t_min] if tau_best else base_err
+            lag_errs = {d: rmse(tau_best, False, d) for d in LAGS}
+            d_min = min(lag_errs, key=lag_errs.get)
+            if d_min > 0 and lag_errs[d_min] < 0.97 * cur:
+                lag_best = d_min
+                cur = lag_errs[d_min]
+            if wind_i is not None and rmse(tau_best, True, lag_best) < WIND_GAIN * cur:
+                use_wind = True
+        res.model = ("wall" if tau_best else "simple") + ("+lag" if lag_best else "") + ("+wind" if use_wind else "")
+        res.lag_hours = lag_best
+        f_out = f_out_by_lag[lag_best]
+        f_wind = wind_i * f_out if wind_i is not None else None
+        X = design(tau_best, with_sun, use_wind, lag_best)
         y = y_all[fit_mask]
         coef = _nnls(X[fit_mask], y)
         pred = X[fit_mask] @ coef
@@ -265,20 +331,42 @@ def analyze(
         if tau_best:
             res.c_wall = float(coef[k]); res.wall_tau_h = float(tau_best); k += 1
         wall = Wm[tau_best] if tau_best else 0.0
+        wind_col = None
+        if use_wind:
+            wind_col = k
+            res.wind_coef = float(coef[k]); k += 1
+            res.a_calm = res.a_out
+            res.a_out = res.a_out + res.wind_coef          # reported at average wind
+        wterm = (res.wind_coef or 0.0) * f_wind if use_wind else 0.0
         if with_sun:
             res.s_sun = float(coef[k])
         else:  # sun gain from daytime residual after the night-fitted losses
             day = passive & (sunm > 0.05) & (use_ref if has_ref else True)
-            base = res.a_out * f_out + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall
+            base = (res.a_calm if use_wind else res.a_out) * f_out + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall + wterm
             if day.sum() >= 12:
-                sm = sunm[day]
-                res.s_sun = float(max(0.0, np.sum((y_all[day] - base[day]) * sm) / np.sum(sm * sm)))
+                resid_d = y_all[day] - base[day]
+                ss_d = float(np.sum((resid_d - resid_d.mean()) ** 2))
+
+                def day_fit(sx):
+                    sm = sx[day]
+                    sv = float(max(0.0, np.sum(resid_d * sm) / np.sum(sm * sm)))
+                    r2d = float(1 - np.sum((resid_d - sv * sm) ** 2) / ss_d) if ss_d > 1e-9 else None
+                    return sv, r2d
+
+                res.s_sun, res.r2_day = day_fit(sun_i)
+                res.sun_model = "facade" if r.sun_override is not None else "horizontal"
+                if r.sun_override is not None:       # keep the window-direction sun only if it explains the day better
+                    s_h, r2_h = day_fit(sunm)
+                    if (r2_h or -9) > (res.r2_day or -9):
+                        res.s_sun, res.r2_day, res.sun_model = s_h, r2_h, "horizontal"
+                        sun_i = sunm
+                        res.notes.append("window direction did not improve the sun fit; horizontal sun used")
             else:
                 res.s_sun = 0.0
         res.loss_total = res.a_out + res.b_nbr
         res.tau_hours = 1 / res.loss_total if res.loss_total > 1e-4 else None
         days = max((times[-1] - times[0]) / 86400, 1)
-        res.solar_rise_c_per_day = float(res.s_sun * np.nansum(sunm[base_ok]) / days)
+        res.solar_rise_c_per_day = float(res.s_sun * np.nansum(sun_i[base_ok]) / days)
 
         # uncertainty: bootstrap over whole days
         day_id = (times[:m_] // 86400).astype(int)
@@ -289,15 +377,16 @@ def analyze(
             rows = {d: np.where(fit_mask & (day_id == d))[0] for d in ud}
             for _ in range(N_BOOT):
                 pick = np.concatenate([rows[d] for d in rng.choice(ud, len(ud))])
-                a_samples.append(_nnls(X[pick], y_all[pick])[0])
+                cb = _nnls(X[pick], y_all[pick])
+                a_samples.append(cb[0] + (cb[wind_col] if wind_col is not None else 0.0))
             res.a_lo, res.a_hi = (float(v) for v in np.percentile(a_samples, [10, 90]))
         ci_rel = ((res.a_hi - res.a_lo) / max(res.a_out, 0.004)) if res.a_lo is not None else 9.0
 
         # heating response
         hm = base_ok & heat_step[i] & (np.abs(Pm[i]) > 0)
         if res.heating_hours >= MIN_HEATING_HOURS and hm.sum() >= MIN_HEATING_HOURS:
-            passive_pred = (res.a_out * f_out + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall
-                            + res.s_sun * sunm)
+            passive_pred = ((res.a_calm if use_wind else res.a_out) * f_out + wterm + res.b_nbr * f_ref + (res.c_wall or 0.0) * wall
+                            + res.s_sun * sun_i)
             resid = (dT[i] - passive_pred)[hm]
             pk = Pm[i][hm]
             p = float(np.sum(resid * pk) / np.sum(pk * pk))

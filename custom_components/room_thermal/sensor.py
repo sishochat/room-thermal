@@ -50,6 +50,12 @@ ROOM_SENSORS = (
     RoomDesc(key="power_per_degree", translation_key="power_per_degree", native_unit_of_measurement="W/°C",
              icon="mdi:flash", state_class=SensorStateClass.MEASUREMENT,
              value=lambda r: _r(r.w_el_per_degc, 0)),
+    RoomDesc(key="response_lag", translation_key="response_lag", native_unit_of_measurement="h",
+             icon="mdi:clock-time-four-outline", state_class=SensorStateClass.MEASUREMENT,
+             value=lambda r: r.lag_hours),
+    RoomDesc(key="delta_t", translation_key="delta_t", native_unit_of_measurement="°C",
+             icon="mdi:thermometer-lines", state_class=SensorStateClass.MEASUREMENT,
+             value=lambda r: _r(r.delta_t_mean, 1)),
     RoomDesc(key="confidence", translation_key="confidence", icon="mdi:check-decagram",
              value=lambda r: r.confidence),
 )
@@ -99,7 +105,8 @@ class RoomSensor(_Base, SensorEntity):
         if r is None:
             return {}
         return {"passive_hours": r.passive_hours, "night_hours": r.night_hours,
-                "heating_hours": r.heating_hours, "model": r.model,
+                "heating_hours": r.heating_hours, "model": r.model, "delta_t_last_24h": _r(r.delta_t_24h, 1), "sun_model": r.sun_model, "r2_day": _r(r.r2_day, 2),
+                "wind_coupling_pct_per_h": _r(None if r.wind_coef is None else r.wind_coef * 100, 2),
                 "wall_time_constant_h": r.wall_tau_h, "wall_coupling_pct_per_h": _r(None if r.c_wall is None else r.c_wall * 100, 2),
                 "outdoor_loss_range_pct_per_h": None if r.a_lo is None else [_r(r.a_lo * 100, 2), _r(r.a_hi * 100, 2)],
                 "loss_index_range": None if r.loss_index_lo is None else [_r(r.loss_index_lo, 0), _r(r.loss_index_hi, 0)],

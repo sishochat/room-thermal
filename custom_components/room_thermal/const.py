@@ -10,3 +10,4 @@ DEFAULT_THRESHOLD = 50
 HISTORY_DAYS = 14
 CONF_WEATHER = "weather_entity"
 CONF_CLIMATE = "climate_entity"
+CONF_AZIMUTH = "window_azimuth"   # degrees clockwise from north, 225 = south-west

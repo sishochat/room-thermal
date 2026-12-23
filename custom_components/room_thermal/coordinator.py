@@ -14,8 +14,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .analysis import RoomSeries, analyze, effective_sun, solar_sin_elevation
-from .const import (CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
+from .analysis import RoomSeries, analyze, effective_sun, facade_sun, solar_position
+from .const import (CONF_AZIMUTH, CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
                     CONF_THRESHOLD, DEFAULT_THRESHOLD, DOMAIN, HISTORY_DAYS)
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def _attr_hourly(states: list, grid: np.ndarray, attr: str) -> np.ndarray:
     pts = []
     for s in states:
         try:
-            pts.append((s.last_changed.timestamp(), float(s.attributes[attr])))
+            pts.append((s.last_updated.timestamp(), float(s.attributes[attr])))
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
     out = np.full(len(grid), np.nan)
@@ -182,19 +182,33 @@ class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._fetch_extra, ([cfg[CONF_WEATHER]] if cfg.get(CONF_WEATHER) else []) + climate_ids, start, end)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("weather/climate history unavailable: %s", err)
-        cloud = _attr_hourly(extra.get(cfg.get(CONF_WEATHER), []), grid, "cloud_coverage") if cfg.get(CONF_WEATHER) else None
+        weather_states = extra.get(cfg.get(CONF_WEATHER), []) if cfg.get(CONF_WEATHER) else []
+        cloud = _attr_hourly(weather_states, grid, "cloud_coverage") if cfg.get(CONF_WEATHER) else None
+        wspeed = _attr_hourly(weather_states, grid, "wind_speed") if cfg.get(CONF_WEATHER) else None
+        wbear = _attr_hourly(weather_states, grid, "wind_bearing") if cfg.get(CONF_WEATHER) else None
+        if wspeed is not None and np.isfinite(wspeed).sum() < 48:
+            wspeed = None                      # not enough wind history: no wind term
+        wrel = wspeed / np.nanmean(wspeed) if wspeed is not None else None
 
         lat, lon = self.hass.config.latitude, self.hass.config.longitude
-        sun = effective_sun(np.array([max(0.0, solar_sin_elevation(t + 1800, lat, lon)) for t in grid]), cloud)
-        series = [
-            RoomSeries(
+        pos = [solar_position(t + 1800, lat, lon) for t in grid]
+        sin_el = np.array([p[0] for p in pos])
+        az = np.array([p[1] for p in pos])
+        sun0 = np.clip(sin_el, 0.0, None)
+        cf = effective_sun(np.ones(len(grid)), cloud)       # cloud factor (NaN where unknown)
+        sun = sun0 * cf
+        series = []
+        for r in rooms_cfg:
+            w_az = r.get(CONF_AZIMUTH)
+            series.append(RoomSeries(
                 name=r[CONF_ROOM_NAME],
                 temp=data[r[CONF_TEMP]],
                 power_w=data.get(r[CONF_POWER]) if r.get(CONF_POWER) else None,
                 heating_threshold_w=float(r.get(CONF_THRESHOLD, DEFAULT_THRESHOLD)),
                 mode_sign=_mode_sign(extra.get(r[CONF_CLIMATE], []), grid) if r.get(CONF_CLIMATE) else None,
-            )
-            for r in rooms_cfg
-        ]
+                sun_override=facade_sun(sin_el, az, float(w_az)) * cf if w_az is not None else None,
+                wind=(wrel * (0.5 + 0.5 * np.cos(np.radians(wbear - float(w_az))))
+                      if wrel is not None and w_az is not None and wbear is not None else wrel),
+            ))
         results = await self.hass.async_add_executor_job(analyze, grid, data[cfg[CONF_OUTDOOR]], series, sun)
         return {"rooms": results, "updated": now, "outdoor_hours": int(np.isfinite(data[cfg[CONF_OUTDOOR]]).sum())}
