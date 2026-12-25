@@ -1,4 +1,4 @@
-# Room Thermal Compare (v0.1, experimental)
+# Room Thermal Compare (experimental)
 
 Compare how fast each room loses heat, warms from the sun for free, and responds to heating, relative to the other rooms and to outdoors. No assumed COP.
 
@@ -33,6 +33,10 @@ HACS → ⋮ → Custom repositories → add this repository URL, category *Inte
 ## Sensor correction
 
 Internal AC sensors often read higher than a room sensor placed lower down. Each room has an optional correction in °C that is added to its readings (for example `-1.5`). Set it when adding the room, or later under Configure > "Correct a room's temperature sensor". A constant value is an approximation: the difference usually grows while the AC is heating. Add each physical room once, even if it has two sensors.
+
+## Central heating or cooling
+
+If one system serves the whole house, choose its power sensor, energy counter or switch under Configure > "Set the central heating/cooling system". Hours when it runs, and 2 hours after, are left out of the comparison, because the heat it gives each room is not measured. If you choose several entities, an hour is skipped only when all of them are active; this helps when the power sensor also sees other loads.
 
 ## מגבלות
 - חיישן ברזולוציה גסה או שמושפע מהמזגן עצמו נותן ביטחון נמוך. חיישן חוץ בשמש מעוות את גורם השמש.

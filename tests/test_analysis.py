@@ -104,3 +104,21 @@ f_s = facade_sun(np.array([se]), np.array([az_]), 180.0)[0]
 f_n = facade_sun(np.array([se]), np.array([az_]), 0.0)[0]
 assert f_s > 0.8 and f_n == 0.0
 print("OK5")
+
+# --- central system: unmeasured heat in every room must be skipped, not read as slow loss
+con = np.zeros(N, dtype=bool); con[24 * 10: 24 * 12] = True
+Tc = {k: np.full(N, 15.0) for k in true if k != "guest"}
+for t_ in range(N - 1):
+    ref = np.mean([Tc[k][t_] for k in Tc])
+    for k in Tc:
+        a, b, s_, _ = true[k]
+        Tc[k][t_ + 1] = Tc[k][t_] + a * (out[t_] - Tc[k][t_]) + b * (ref - Tc[k][t_]) + s_ * sun_eff[t_] + (0.5 if con[t_] else 0)
+c_rooms = [RoomSeries(k, Tc[k] + rng.normal(0, 0.05, N), None) for k in Tc]
+skip = analyze(times.astype(float), out, c_rooms, sun, con)
+raw = analyze(times.astype(float), out, c_rooms, sun)
+err = lambda res_: sum(abs(res_[k].a_out - true[k][0]) for k in Tc)
+print("central: error skipped", round(err(skip), 4), "not skipped", round(err(raw), 4))
+assert skip["living"].central_hours == 48 + 2 and raw["living"].central_hours == 0
+assert skip["living"].passive_hours == raw["living"].passive_hours - (48 + 2 + 3)
+assert err(skip) < err(raw)
+print("OK6")

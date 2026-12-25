@@ -6,11 +6,14 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import selector
 
-from .const import (CONF_AZIMUTH, CONF_OFFSET, CONF_CLIMATE, CONF_WEATHER, CONF_OUTDOOR, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
+from .const import (CONF_AZIMUTH, CONF_CENTRAL, CONF_OFFSET, CONF_CLIMATE, CONF_WEATHER, CONF_OUTDOOR, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
                     CONF_THRESHOLD, DEFAULT_THRESHOLD, DOMAIN)
 
 TEMP_SEL = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature"))
 POWER_SEL = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class=["power", "energy"]))
+
+CENTRAL_SEL = selector.EntitySelector(selector.EntitySelectorConfig(multiple=True, filter=[
+    {"domain": "sensor", "device_class": ["power", "energy"]}, {"domain": ["switch", "binary_sensor", "input_boolean"]}]))
 
 
 def _offset_sel():
@@ -66,7 +69,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         self._entry = entry
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["add_room", "remove_room", "set_azimuth", "set_offset"])
+        return self.async_show_menu(step_id="init", menu_options=["add_room", "remove_room", "set_azimuth", "set_offset", "set_central"])
 
     async def async_step_add_room(self, user_input=None):
         if user_input is not None:
@@ -112,3 +115,12 @@ class OptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(title="", data={})
         return self.async_show_form(step_id="set_offset", data_schema=vol.Schema({
             vol.Required("room"): vol.In(names), vol.Required(CONF_OFFSET): _offset_sel()}))
+
+    async def async_step_set_central(self, user_input=None):
+        if user_input is not None:
+            data = dict(self._entry.data)
+            data[CONF_CENTRAL] = user_input.get(CONF_CENTRAL) or []
+            self.hass.config_entries.async_update_entry(self._entry, data=data)
+            return self.async_create_entry(title="", data={})
+        return self.async_show_form(step_id="set_central", data_schema=vol.Schema({
+            vol.Optional(CONF_CENTRAL, description={"suggested_value": self._entry.data.get(CONF_CENTRAL, [])}): CENTRAL_SEL}))

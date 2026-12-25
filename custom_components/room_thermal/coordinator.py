@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .analysis import RoomSeries, analyze, effective_sun, facade_sun, solar_position
-from .const import (CONF_AZIMUTH, CONF_OFFSET, CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
+from .const import (CONF_AZIMUTH, CONF_CENTRAL, CONF_OFFSET, CONF_CLIMATE, CONF_OUTDOOR, CONF_WEATHER, CONF_POWER, CONF_ROOM_NAME, CONF_ROOMS, CONF_TEMP,
                     CONF_THRESHOLD, DEFAULT_THRESHOLD, DOMAIN, HISTORY_DAYS)
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,6 +121,28 @@ def _mode_sign(states: list, grid: np.ndarray) -> np.ndarray:
     return out
 
 
+def _on_hourly(states: list, grid: np.ndarray) -> np.ndarray:
+    """1 where an on/off entity was on at any time in the hour, 0 where it was off, NaN where unknown."""
+    pts = sorted((s.last_changed.timestamp(), s.state) for s in states)
+    out = np.full(len(grid), np.nan)
+    for k, (t, st) in enumerate(pts):
+        if st not in ("on", "off"):
+            continue
+        nxt = pts[k + 1][0] if k + 1 < len(pts) else grid[-1] + 3600
+        hit = (grid < nxt) & (grid + 3600 > t)
+        out[hit] = np.fmax(out[hit], 1.0 if st == "on" else 0.0)
+    return out
+
+
+def _central_active(signals: list[np.ndarray]) -> np.ndarray | None:
+    """Hours when every signal that has data is active. Hours with no data at all count as not running."""
+    if not signals:
+        return None
+    arr = np.vstack(signals)
+    known = np.isfinite(arr)
+    return known.any(axis=0) & np.where(known, arr > 0, True).all(axis=0)
+
+
 class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(hours=1))
@@ -163,10 +185,14 @@ class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ids.append(r[CONF_TEMP])
             if r.get(CONF_POWER):
                 ids.append(r[CONF_POWER])
+        central_ids = list(cfg.get(CONF_CENTRAL) or [])
+        central_power = [e for e in central_ids if e.startswith("sensor.")]
+        central_onoff = [e for e in central_ids if not e.startswith("sensor.")]
+        ids += central_power
         climate_ids = [r[CONF_CLIMATE] for r in rooms_cfg if r.get(CONF_CLIMATE)]
         energy = {
-            r[CONF_POWER] for r in rooms_cfg
-            if r.get(CONF_POWER) and (st := self.hass.states.get(r[CONF_POWER]))
+            e for e in [*(r[CONF_POWER] for r in rooms_cfg if r.get(CONF_POWER)), *central_power]
+            if (st := self.hass.states.get(e))
             and st.attributes.get("device_class") == "energy"
         }
         try:
@@ -176,12 +202,12 @@ class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"history fetch failed: {err}") from err
 
         extra = {}
-        if cfg.get(CONF_WEATHER) or climate_ids:
+        if cfg.get(CONF_WEATHER) or climate_ids or central_onoff:
             try:
                 extra = await get_instance(self.hass).async_add_executor_job(
-                    self._fetch_extra, ([cfg[CONF_WEATHER]] if cfg.get(CONF_WEATHER) else []) + climate_ids, start, end)
+                    self._fetch_extra, ([cfg[CONF_WEATHER]] if cfg.get(CONF_WEATHER) else []) + climate_ids + central_onoff, start, end)
             except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("weather/climate history unavailable: %s", err)
+                _LOGGER.warning("weather/climate/central history unavailable: %s", err)
         weather_states = extra.get(cfg.get(CONF_WEATHER), []) if cfg.get(CONF_WEATHER) else []
         cloud = _attr_hourly(weather_states, grid, "cloud_coverage") if cfg.get(CONF_WEATHER) else None
         wspeed = _attr_hourly(weather_states, grid, "wind_speed") if cfg.get(CONF_WEATHER) else None
@@ -210,5 +236,8 @@ class RoomThermalCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 wind=(wrel * (0.5 + 0.5 * np.cos(np.radians(wbear - float(w_az))))
                       if wrel is not None and w_az is not None and wbear is not None else wrel),
             ))
-        results = await self.hass.async_add_executor_job(analyze, grid, data[cfg[CONF_OUTDOOR]], series, sun)
+        central = _central_active(
+            [np.where(np.isfinite(data[e]), (data[e] > DEFAULT_THRESHOLD).astype(float), np.nan) for e in central_power]
+            + [_on_hourly(extra.get(e, []), grid) for e in central_onoff])
+        results = await self.hass.async_add_executor_job(analyze, grid, data[cfg[CONF_OUTDOOR]], series, sun, central)
         return {"rooms": results, "updated": now, "outdoor_hours": int(np.isfinite(data[cfg[CONF_OUTDOOR]]).sum())}

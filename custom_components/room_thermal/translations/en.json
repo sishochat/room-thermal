@@ -32,7 +32,8 @@
      "add_room": "Add a room",
      "remove_room": "Remove a room",
      "set_azimuth": "Set a room's window direction",
-     "set_offset": "Correct a room's temperature sensor"
+     "set_offset": "Correct a room's temperature sensor",
+     "set_central": "Set the central heating/cooling system"
     }
    },
    "add_room": {
@@ -66,6 +67,13 @@
     "data": {
      "room": "Room",
      "temp_offset": "Sensor correction (°C added to the reading, optional)"
+    }
+   },
+   "set_central": {
+    "title": "Central heating/cooling",
+    "description": "Hours when every selected entity is active, and 2 hours after, are left out of the comparison. Leave empty if there is no central system.",
+    "data": {
+     "central_entities": "Power/energy sensor or switch of the central system"
     }
    }
   }

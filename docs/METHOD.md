@@ -5,6 +5,8 @@ Once an hour the integration reads the last 14 days from the Home Assistant reco
 
 Inputs: an outdoor temperature sensor, and for each room a temperature sensor plus, optionally, a **power** sensor (W, hourly mean) or an **energy** counter (kWh, hourly change converted to W). A room without a power/energy sensor is treated as never heated.
 
+**Central system (optional).** A system that heats or cools the whole house adds an unmeasured amount of heat to every room, so its hours fit no term of the model. Every step that touches an hour when it ran, or one of the 2 hours after, is excluded for all rooms. A power/energy sensor is active above 50 W (hourly mean); a switch is active if it was on at any time in the hour. With several entities, all those with data in that hour must be active. Hours with no data for any of them count as not running. The attribute `central_hours_skipped` shows how many hours were left out.
+
 ## 2. Model
 Optional inputs: a **weather entity** (its `cloud_coverage`, `wind_speed` and `wind_bearing` attributes, from the recorder history), a **climate entity** per room (its state, to tell cooling from heating) and a **window direction** per room (degrees from north; kept in the Home Assistant config entry, not in this repository).
 

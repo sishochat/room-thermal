@@ -31,6 +31,7 @@ MIN_PASSIVE_HOURS = 24
 MIN_HEATING_HOURS = 3
 STEP_HOURS = 3
 HEAT_TAIL = 1
+CENTRAL_TAIL = 2              # hours skipped after the central system stops (ducts, water and walls still release heat)
 WALL_TAUS = (6, 12, 24, 48)   # candidate time constants (h) of the slow wall/furniture storage
 NIGHT_SUN = 0.02              # step counts as night when mean sun factor is below this
 MIN_NIGHT_HOURS = 36
@@ -133,6 +134,7 @@ class RoomResult:
     solar_rise_c_per_day: float | None = None
     solar_index: float | None = None         # 100 = median room
     passive_hours: int = 0
+    central_hours: int = 0                   # hours skipped because the central system ran (tail included)
     heating_hours: int = 0
     r2: float | None = None
     r2_day: float | None = None              # daytime fit of the sun term (after night-fitted losses)
@@ -190,6 +192,7 @@ def analyze(
     outdoor: np.ndarray,
     rooms: list[RoomSeries],
     sun: np.ndarray,                   # sin(elevation) clipped at 0, per hour start
+    central_on: np.ndarray | None = None,   # bool per hour: whole-house heating/cooling ran
 ) -> dict[str, RoomResult]:
     n = len(times)
     names = [r.name for r in rooms]
@@ -222,6 +225,14 @@ def analyze(
     bad_step = np.zeros_like(dT, dtype=bool)
     for j in range(K + 1):
         bad_step |= unknown_mode[:, j:j + m_]
+    # The central system adds an unmeasured amount of heat to every room, so those hours fit no term of the model.
+    central = np.zeros(n, dtype=bool)
+    if central_on is not None:
+        on = np.asarray(central_on, dtype=bool)
+        for lag in range(CENTRAL_TAIL + 1):
+            central[lag:] |= on[:n - lag]
+        for j in range(K + 1):
+            bad_step |= central[j:j + m_]
     heat_step = np.zeros_like(dT, dtype=bool)
     for j in range(K + 1):
         heat_step |= heating[:, j:j + m_]
@@ -232,7 +243,7 @@ def analyze(
     for i, r in enumerate(rooms):
         sun_i = sun_room_all[i]
         wind_i = wind_all[i]
-        res = RoomResult(name=r.name)
+        res = RoomResult(name=r.name, central_hours=int(central.sum()))
         results[r.name] = res
         others = [j for j in range(len(rooms)) if j != i]
         # reference: mean of other rooms not heated in this step

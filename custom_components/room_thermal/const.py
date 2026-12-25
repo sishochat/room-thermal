@@ -11,4 +11,5 @@ HISTORY_DAYS = 14
 CONF_WEATHER = "weather_entity"
 CONF_CLIMATE = "climate_entity"
 CONF_AZIMUTH = "window_azimuth"   # degrees clockwise from north, 225 = south-west
+CONF_CENTRAL = "central_entities"  # whole-house heating/cooling; hours when all of them are active are skipped
 CONF_OFFSET = "temp_offset"       # degrees C added to the room sensor to correct its bias
